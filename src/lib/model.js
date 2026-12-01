@@ -246,9 +246,39 @@ export function trackerSummary(teams, items) {
    budget held in the team's Financial Services account. One reader keeps
    the two totals, the screens and the Excel export in agreement.
    ============================================================ */
+/** Money is kept to the cent. Adding 0.10 and 0.20 in floating point gives
+    0.30000000000000004; every total goes through here so that never shows. */
+export const cents = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/**
+ * What someone typed in a money box, as a number of dollars — or "" for an
+ * empty box. Cents are kept: "12.50" is 12.5, never 1250. "$", spaces and
+ * thousands commas are ignored, so "$12,500" is 12500. A comma followed by
+ * one or two digits at the end, with no point anywhere, is a decimal comma
+ * as French keyboards type it: "12,50" is 12.5. Anything past the cents is
+ * dropped, not rounded.
+ */
+export function parseMoney(text, maxDigits = 7) {
+  let t = String(text ?? "").replace(/[\s$\u00a0]/g, "");
+  if (!t.includes(".") && /,\d{1,2}$/.test(t)) t = t.replace(/,(\d{1,2})$/, ".$1");
+  t = t.replace(/[^\d.]/g, "");
+  const dot = t.indexOf(".");
+  const whole = (dot < 0 ? t : t.slice(0, dot)).slice(0, maxDigits);
+  const frac = dot < 0 ? "" : t.slice(dot + 1).replace(/\./g, "").slice(0, 2);
+  if (whole === "" && frac === "") return "";
+  return Number(`${whole || "0"}.${frac || "0"}`);
+}
+
+/** "$12,500" or "$12,500.50": cents appear only when there are some. */
+export function fmtMoney(n) {
+  const v = cents(n);
+  const hasCents = Math.round(v * 100) % 100 !== 0;
+  return "$" + v.toLocaleString("en-US", { minimumFractionDigits: hasCents ? 2 : 0, maximumFractionDigits: 2 });
+}
+
 /** Total of a team's money rows. Rows without an amount count as nothing. */
 export function ledgerTotal(rec) {
-  return ((rec && rec.payments) || []).reduce((s, x) => s + (Number(x.amount) || 0), 0);
+  return cents(((rec && rec.payments) || []).reduce((s, x) => s + (Number(x.amount) || 0), 0));
 }
 
 /** Rows on file that carry no amount — they add nothing until one is typed. */
