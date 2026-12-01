@@ -29,7 +29,7 @@ import {
   parseMembers, parseProgramDate, TEAM_STATUS, statusOf, isRunning, isFunded, rosterGaps, lastCheckin, CHECKIN_DAYS, teamHealth,
   JUDGE_MAX, judgeScores, hasBreakdown, totalScore, judgesIn,
   REQUIRED_DOCS, docsSummary, TRACK_STATUS, trackStatus, trackerSummary,
-  ledgerTotal, ledgerNote,
+  ledgerTotal, ledgerNote, parseMoney, fmtMoney, cents,
 } from "./lib/model";
 import {
   LayoutGrid, Megaphone, ListChecks, CalendarDays,
@@ -493,11 +493,6 @@ const MAX_SCORE = JUDGES * 5; // each judge scores /5 → 30 ceiling
    rewritten: clamping every keystroke made the field impossible to edit —
    appending a digit to 25000 snapped it to 50000 and it stuck there. */
 const MAX_AWARD = 50000;
-/** Digits only, no silent rounding: "$12,500" typed into a money field is 12500. */
-const money = (v, digits = 7) => {
-  const n = String(v ?? "").replace(/\D/g, "").slice(0, digits);
-  return n === "" ? "" : Number(n);
-};
 const SEED_TEAMS = [
   { id:1, name:"NeuroWeave", blurb:"Adaptive EEG headband for focus training", callId:"regular", flaggedBy:["Judges","Program team"], score:26, stage:"scheduled", agreed:"yes", date:"Jul 4, 10:00", outcome:null },
   { id:2, name:"HydroSense", blurb:"Low-cost lead sensors for municipal water", callId:"regular", flaggedBy:["Judges"], score:22, stage:"responded", agreed:"yes", date:"", outcome:null },
@@ -735,6 +730,35 @@ export function rowsToTeams(rows, callList = [], existing = []) {
 const Pill = ({ bg, fg, children }) => (
   <span className="pill" style={{ background: bg, color: fg }}>{children}</span>
 );
+/**
+ * A dollar amount, to the cent. What is typed stays on screen exactly as
+ * typed while the box has focus — "12." and "12.5" are steps on the way to
+ * "12.50", and must not be snapped back — while the number underneath is
+ * saved on every keystroke. Leaving the box tidies it: 12.5 shows as 12.50.
+ */
+function MoneyInput({ value, onChange, placeholder, w, title, ariaLabel }) {
+  const [draft, setDraft] = useState(null);
+  const shown = (() => {
+    if (value === "" || value == null) return "";
+    const n = Number(value);
+    if (!Number.isFinite(n)) return String(value);
+    return Number.isInteger(n) ? String(n) : cents(n).toFixed(2);
+  })();
+  return (
+    <input
+      value={draft ?? shown}
+      inputMode="decimal"
+      onChange={(e) => { setDraft(e.target.value); onChange(parseMoney(e.target.value)); }}
+      onBlur={() => setDraft(null)}
+      placeholder={placeholder}
+      title={title}
+      aria-label={ariaLabel || placeholder}
+      className="einput mono"
+      style={{ width: w || "100%" }}
+    />
+  );
+}
+
 const EInput = ({ value, onChange, placeholder, w, mono, align, title, ariaLabel }) => (
   <input
     value={value ?? ""}
@@ -1521,7 +1545,7 @@ export default function App() {
       const src = teams.find((t) => t.id === r.teamId || t.name === r.team);
       const note = [
         (r.note || "").trim() || null,
-        r.phase2 && Number(r.amount) > 0 ? `$${Number(r.amount).toLocaleString()}/yr Phase II` : null,
+        r.phase2 && Number(r.amount) > 0 ? `${fmtMoney(r.amount)}/yr Phase II` : null,
       ].filter(Boolean).join(" — ");
       return { rid: uid(), name: r.team, blurb: src ? src.blurb : "", awards: r.awards, phase2: !!r.phase2, note };
     });
@@ -2886,9 +2910,9 @@ export default function App() {
                 <>
                   <Figures items={[
                     { n: visibleProfiles.filter(isRunning).length, l: `Teams running${profileCallFilter !== "all" ? ` in ${filteredCallName}` : ""}` },
-                    { n: `$${cohortBudget.allocated.toLocaleString()}`, l: `Seed budgets · ${cohortBudget.withBudget} team${cohortBudget.withBudget === 1 ? "" : "s"}` },
-                    { n: `$${cohortBudget.paid.toLocaleString()}`, l: "Paid out so far" },
-                    { n: `$${Math.max(cohortBudget.allocated - cohortBudget.paid, 0).toLocaleString()}`,
+                    { n: fmtMoney(cohortBudget.allocated), l: `Seed budgets · ${cohortBudget.withBudget} team${cohortBudget.withBudget === 1 ? "" : "s"}` },
+                    { n: fmtMoney(cohortBudget.paid), l: "Paid out so far" },
+                    { n: fmtMoney(Math.max(cohortBudget.allocated - cohortBudget.paid, 0)),
                       l: cohortBudget.over > 0 ? `Still to pay · ${cohortBudget.over} over budget` : "Still to pay",
                       tone: cohortBudget.over > 0 ? T.danger : undefined },
                   ]} />
@@ -2933,8 +2957,8 @@ export default function App() {
                                   : "drawn from the team's Financial Services account — record each payment under Payments"}
                                 grantedInput={
                                   <span className="moneyfield"><span className="cur">$</span>
-                                    <EInput value={activeProfile.budget} mono w="86px" placeholder="0" ariaLabel="Seed-year budget"
-                                      onChange={(v) => updProfile(activeProfile.id, { budget: money(v) })} />
+                                    <MoneyInput value={activeProfile.budget} w="86px" placeholder="0" ariaLabel="Seed-year budget"
+                                      onChange={(v) => updProfile(activeProfile.id, { budget: v })} />
                                   </span>
                                 }
                                 usedInput={p1PayN ? (
@@ -2944,7 +2968,7 @@ export default function App() {
                                     style={{ display: "inline-block", fontSize: 13, padding: "6px 2px",
                                              color: paidOf(activeProfile) > budgetOf(activeProfile) ? T.danger
                                                : budgetOf(activeProfile) > 0 && paidOf(activeProfile) >= budgetOf(activeProfile) ? T.ok : T.ink }}>
-                                    ${paidOf(activeProfile).toLocaleString()}
+                                    {fmtMoney(paidOf(activeProfile))}
                                   </span>
                                 ) : (
                                   /* Nothing itemised yet: the single figure teams were given
@@ -2952,8 +2976,8 @@ export default function App() {
                                   <span className={"moneyfield" + (budgetOf(activeProfile) > 0 && paidOf(activeProfile) === 0 ? " empty" : "")}
                                     title={budgetOf(activeProfile) > 0 && paidOf(activeProfile) === 0 ? "Nothing paid out yet" : undefined}>
                                     <span className="cur">$</span>
-                                    <EInput value={activeProfile.spent} mono w="86px" placeholder="0" ariaLabel="Paid out"
-                                      onChange={(v) => updProfile(activeProfile.id, { spent: money(v) })} />
+                                    <MoneyInput value={activeProfile.spent} w="86px" placeholder="0" ariaLabel="Paid out"
+                                      onChange={(v) => updProfile(activeProfile.id, { spent: v })} />
                                   </span>
                                 )} />
                               <PaymentsCard rec={activeProfile}
@@ -3211,7 +3235,7 @@ export default function App() {
                             <td style={{ minWidth: 96 }}>
                               <div style={{ display: "flex", alignItems: "center", gap: 3 }}>
                                 <span className="mono" style={{ color: T.muted, fontSize: 12 }}>$</span>
-                                <EInput value={r.amount} onChange={(v) => updResult(r.id, { amount: money(v) })} placeholder="0" mono w="70px"
+                                <MoneyInput value={r.amount} onChange={(v) => updResult(r.id, { amount: v })} placeholder="0" w="80px"
                                   ariaLabel={`Phase II amount for ${r.team || "this team"}`}
                                   title={Number(r.amount) > MAX_AWARD ? `Above the $${MAX_AWARD.toLocaleString()}/yr maximum` : undefined} />
                               </div>
@@ -3733,9 +3757,9 @@ export default function App() {
                   <>
                     <Figures items={[
                       { n: visibleP2.filter(isRunning).length, l: `Teams running${p2Filter !== "all" ? ` in ${p2Filter}` : ""}` },
-                      { n: `$${totAwarded.toLocaleString()}`, l: `Awarded · ${withAward} team${withAward === 1 ? "" : "s"}` },
-                      { n: `$${totPaid.toLocaleString()}`, l: "Paid out so far" },
-                      { n: `$${toPay.toLocaleString()}`, l: "Still to pay" },
+                      { n: fmtMoney(totAwarded), l: `Awarded · ${withAward} team${withAward === 1 ? "" : "s"}` },
+                      { n: fmtMoney(totPaid), l: "Paid out so far" },
+                      { n: fmtMoney(toPay), l: "Still to pay" },
                     ]} />
 
                     <div className="workspace">
@@ -3766,13 +3790,13 @@ export default function App() {
                                 footnote={ledgerNote(activeP2)}
                                 grantedInput={
                                   <span className="moneyfield"><span className="cur">$</span>
-                                    <EInput value={activeP2.awarded} onChange={(v) => updP2(activeP2.id, { awarded: money(v) })} placeholder="0" mono w="86px" ariaLabel="Award amount" />
+                                    <MoneyInput value={activeP2.awarded} onChange={(v) => updP2(activeP2.id, { awarded: v })} placeholder="0" w="86px" ariaLabel="Award amount" />
                                   </span>
                                 }
                                 usedInput={
                                   <span className="mono" title="The total of the payments recorded — change it under Payments"
                                     style={{ display: "inline-block", fontSize: 13, padding: "6px 2px", color: awarded > 0 && paid >= awarded ? T.ok : T.ink }}>
-                                    ${paid.toLocaleString()}
+                                    {fmtMoney(paid)}
                                   </span>
                                 } />
                               <PaymentsCard rec={activeP2}
@@ -4064,7 +4088,7 @@ function Handoff({ text, action, onClick }) {
 }
 
 /** "$12.5k" — money short enough for a one-line list row. */
-const kMoney = (n) => (n >= 1000 ? `$${(Math.round(n / 100) / 10).toLocaleString()}k` : `$${n.toLocaleString()}`);
+const kMoney = (n) => (n >= 1000 ? `$${(Math.round(n / 100) / 10).toLocaleString("en-US")}k` : fmtMoney(n));
 
 /** The teams, as a list beside the team in view. Each row carries what needs
     chasing — worst deliverable, at risk, a quiet spell — without opening it. */
@@ -4239,8 +4263,8 @@ function FundingBlock({ grantedLabel, granted, grantedInput, usedLabel, used, us
       )}
       <div style={{ fontSize: 11.5, marginTop: 5, color: over > 0 ? T.danger : T.muted }}>
         {granted > 0 && (over > 0
-          ? `$${over.toLocaleString()} over · `
-          : left > 0 ? `$${left.toLocaleString()} of $${granted.toLocaleString()} remaining · ` : "All of it · ")}
+          ? `${fmtMoney(over)} over · `
+          : left > 0 ? `${fmtMoney(left)} of ${fmtMoney(granted)} remaining · ` : "All of it · ")}
         {footnote}
       </div>
     </Section>
@@ -4374,7 +4398,7 @@ function PaymentsCard({ rec, onAdd, onUpd, onRm }) {
           <span className={"moneyfield" + (Number(pay.amount) > 0 ? "" : " empty")}
             title={Number(pay.amount) > 0 ? "Payment amount" : "How much was paid — without it this payment adds nothing to the total"}>
             <span className="cur">$</span>
-            <EInput value={pay.amount} onChange={(v) => onUpd(pay.id, { amount: money(v) })} placeholder="Amount" mono w="76px" ariaLabel="Payment amount" />
+            <MoneyInput value={pay.amount} onChange={(v) => onUpd(pay.id, { amount: v })} placeholder="Amount" w="86px" ariaLabel="Payment amount" />
           </span>
           <div style={{ flex: "1 1 160px", minWidth: 0 }}>
             <NoteField value={pay.note} onChange={(v) => onUpd(pay.id, { note: v })} placeholder="What it covers — tranche, milestone, conditions" minRows={1} />

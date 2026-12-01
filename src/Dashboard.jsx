@@ -6,7 +6,7 @@ import {
 import { T } from "./lib/theme";
 import { daysUntil, fmtDate, todayISO } from "./lib/ui";
 import {
-  PROGRAM_MONTHS, parseProgramDate, teamHealth, attendanceSummary, paidOut,
+  PROGRAM_MONTHS, parseProgramDate, teamHealth, attendanceSummary, paidOut, fmtMoney,
   isRunning, isFunded, isOutstanding, trackerSummary, callFor, CHECKIN_DAYS, UNASSIGNED,
 } from "./lib/model";
 
@@ -38,8 +38,8 @@ const TONE = {
 const LONG_MONTH = { Jan: "January", Feb: "February", Mar: "March", Apr: "April", May: "May", Jun: "June", Jul: "July", Aug: "August", Sep: "September", Oct: "October", Nov: "November", Dec: "December" };
 
 const plural = (n, one, many = one + "s") => (n === 1 ? one : many);
-const usd = (n) => `$${Math.round(n).toLocaleString()}`;
-const kUsd = (n) => (n >= 1000 ? `$${(Math.round(n / 100) / 10).toLocaleString()}k` : usd(n));
+const usd = fmtMoney;
+const kUsd = (n) => (n >= 1000 ? `$${(Math.round(n / 100) / 10).toLocaleString("en-US")}k` : usd(n));
 const pct = (a, b) => (b ? Math.min(Math.round((a / b) * 100), 100) : 0);
 /** "CORE WIRE, Cryogenic bearings and 2 more" — enough names to act on. */
 const names = (list, max = 3) => {
